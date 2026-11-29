@@ -181,7 +181,7 @@ def fetch_data(query, params=()):
 if menu == "📦 Insumos":
     st.header("Cadastro de Insumos & Fator de Correção")
     
-        col1, col2 = st.columns(2)
+    col1, col2 = st.columns(2)
     
     with col1:
         with st.form("form_insumo", clear_on_submit=True):
