@@ -25,9 +25,9 @@ try:
 except:
     pass # Caso a imagem ainda não tenha carregado, o sistema não trava
 
-# Conexão segura com sistema Anti-Falhas
-
-def init_connection():
+# Conexão segura com cache e reconexão automática
+@st.cache_resource
+def _connect_db():
     try:
         return psycopg2.connect(st.secrets["DB_URL"])
     except Exception as e:
@@ -35,6 +35,19 @@ def init_connection():
         st.info("Verifique a variável `DB_URL` no Streamlit Secrets.")
         st.code(str(e))
         st.stop()
+
+def init_connection():
+    c = _connect_db()
+    try:
+        if c.closed != 0:
+            _connect_db.clear()
+            c = _connect_db()
+        else:
+            c.rollback()
+    except Exception:
+        _connect_db.clear()
+        c = _connect_db()
+    return c
 
 conn = init_connection()
 
@@ -123,36 +136,52 @@ if menu == "🏠 Início":
     st.title("🧁 Sistema de Gestão Bem Pensado")
     st.write("Bem-vinda ao seu centro de controle! Selecione uma opção no menu lateral para gerir as suas receitas e custos.")# Funções auxiliares
 def run_query(query, params=()):
-    with conn.cursor() as cur:
-        cur.execute(query, params)
-        conn.commit()
-
-@st.cache_data(ttl=30, show_spinner=False)
-def fetch_data(query, params=()):
-    # Transforma listas em tuplas para a memória funcionar perfeitamente
-    if isinstance(params, list):
-        params = tuple(params)
+    global conn
     try:
-        return pd.read_sql_query(query, conn, params=params)
+        if conn.closed != 0:
+            conn = init_connection()
+        with conn.cursor() as cur:
+            cur.execute(query, params)
+        conn.commit()
+        st.cache_data.clear()
+    except (psycopg2.OperationalError, psycopg2.InterfaceError):
+        _connect_db.clear()
+        conn = init_connection()
+        with conn.cursor() as cur:
+            cur.execute(query, params)
+        conn.commit()
+        st.cache_data.clear()
     except Exception:
         try:
             conn.rollback()
         except Exception:
             pass
+        raise
+
+@st.cache_data(ttl=30, show_spinner=False)
+def fetch_data(query, params=()):
+    global conn
+    if isinstance(params, list):
+        params = tuple(params)
+    try:
+        if conn.closed != 0:
+            conn = init_connection()
         return pd.read_sql_query(query, conn, params=params)
+    except Exception:
+        try:
+            conn.rollback()
+            return pd.read_sql_query(query, conn, params=params)
+        except Exception:
+            _connect_db.clear()
+            conn = init_connection()
+            return pd.read_sql_query(query, conn, params=params)
 
 # --- MÓDULOS ---
 
 if menu == "📦 Insumos":
     st.header("Cadastro de Insumos & Fator de Correção")
     
-    # Mágica silenciosa: adiciona a coluna "marca" no banco de dados se ela não existir
-    try:
-        run_query("ALTER TABLE insumos ADD COLUMN IF NOT EXISTS marca TEXT DEFAULT '-';")
-    except:
-        pass
-
-    col1, col2 = st.columns(2)
+        col1, col2 = st.columns(2)
     
     with col1:
         with st.form("form_insumo", clear_on_submit=True):
@@ -170,14 +199,22 @@ if menu == "📦 Insumos":
                 est_atual = st.number_input("Estoque Atual", min_value=0.0)
             
             if st.form_submit_button("Cadastrar Insumo"):
-                fc = peso_bruto / peso_liquido
-                custo_real = (preco / peso_bruto) * fc
-                
-                query = "INSERT INTO insumos (nome, marca, unidade, preco_compra, peso_bruto, peso_liquido, fator_correcao, custo_real_unitario, estoque_atual) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
-                run_query(query, (nome, marca, unidade, preco, peso_bruto, peso_liquido, fc, custo_real, est_atual))
-                
-                st.success("Salvo com sucesso!")
-                st.rerun()
+                if not nome.strip():
+                    st.warning("Digite o nome do insumo antes de salvar.")
+                else:
+                    try:
+                        fc = peso_bruto / peso_liquido
+                        custo_real = (preco / peso_bruto) * fc
+
+                        query = "INSERT INTO insumos (nome, marca, unidade, preco_compra, peso_bruto, peso_liquido, fator_correcao, custo_real_unitario, estoque_atual) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                        run_query(query, (nome.strip(), marca.strip(), unidade, preco, peso_bruto, peso_liquido, fc, custo_real, est_atual))
+
+                        st.success("Salvo com sucesso!")
+                        st.rerun()
+                    except psycopg2.errors.UniqueViolation:
+                        st.error(f"Já existe um insumo cadastrado com o nome '{nome.strip()}'. Use a área de edição abaixo para atualizar o preço.")
+                    except Exception as e:
+                        st.error(f"Erro ao salvar insumo: {e}")
 
     with col2:
         # Puxa os dados incluindo o preço para exibir na tabela
