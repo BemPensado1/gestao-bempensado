@@ -801,7 +801,7 @@ elif menu == "💲 Precificação por CMV":
         
         st.markdown("---")
         st.markdown("### 2. Configure suas Taxas e Frete")
-        st.write("Altere os valores livremente abaixo. Os preços sugeridos serão blindados na hora.")
+        st.write("Altere os valores livremente abaixo. Os  serão blindados na hora.")
         
         c_m, c_f = st.columns(2)
         margem = c_m.slider("Margem de Lucro Desejada (%)", min_value=0.0, max_value=100.0, value=10.0, step=1.0)
@@ -1195,6 +1195,19 @@ elif menu == "📈 Precificação por Markup":
             st.success(f"Lucro Limpo: R$ {p_ing_maq * (lucro_desejado/100):.2f}")
 
         st.markdown("---")
+        st.markdown("##### 🔗 Opção Parcelada — Link InfinitePay Crédito 3x")
+        col_3x_1, col_3x_2, col_3x_3 = st.columns([1, 1.2, 1.2])
+        with col_3x_1:
+            t_3x = st.number_input("Taxa Link 3x (%)", value=7.01, step=0.01, format="%.2f")
+        p_3x, p_ing_3x, p_emb_3x = calc_preco_blindado(t_3x, custo_base_livre, custo_embalagem_livre)
+        parcela_3x = p_3x / 3 if p_3x > 0 else 0.0
+        with col_3x_2:
+            st.metric("💳 Link Crédito 3x (Total)", f"R$ {p_3x:.2f}", f"3x de R$ {parcela_3x:.2f} | Markup: {get_m(p_3x):.2f}x", delta_color="off")
+        with col_3x_3:
+            st.success(f"Lucro Limpo (3x): R$ {p_ing_3x * (lucro_desejado/100):.2f}")
+            st.caption(f"Acréscimo vs. Maquininha: +R$ {(p_3x - p_maq):.2f}")
+
+        st.markdown("---")
         if p_ing_pix > 0 and perc_cf > 0:
             margem_reais_cf = p_ing_pix * (perc_cf / 100)
             if margem_reais_cf > 0:
@@ -1204,22 +1217,41 @@ elif menu == "📈 Precificação por Markup":
         st.divider()
         
         st.subheader("💾 6. Salvar Preços de Venda")
-        st.write("Defina o valor final arredondado que você vai cobrar do cliente. O sistema já sugere o valor da Maquininha (5%) para blindar o Particular.")
+        st.write("Defina o valor final arredondado que você vai cobrar do cliente. Escolha abaixo se quer ancorar o Particular na Maquininha (à vista) ou no Link 3x.")
+        
+        base_particular = st.radio(
+            "Base de sugestão para o Preço Particular:",
+            ["💳 Maquininha (à vista)", "🔗 Link Crédito 3x (InfinitePay)"],
+            horizontal=True
+        )
+        sugestao_part = p_3x if "3x" in base_particular else p_maq
         
         col_s1, col_s2 = st.columns(2)
         with col_s1:
-            preco_def_part = st.number_input("Preço Final - Particular (WhatsApp/Retirada)", value=float(p_maq), step=0.50, format="%.2f")
+            preco_def_part = st.number_input(
+                "Preço Final - Particular (WhatsApp/Retirada)",
+                value=float(sugestao_part),
+                step=0.50,
+                format="%.2f",
+                key=f"preco_part_{produto_sel}_{base_particular}"
+            )
         with col_s2:
-            preco_def_ifood = st.number_input("Preço Final - iFood", value=float(p_ifood), step=0.50, format="%.2f")
+            preco_def_ifood = st.number_input(
+                "Preço Final - iFood",
+                value=float(p_ifood),
+                step=0.50,
+                format="%.2f",
+                key=f"preco_ifood_{produto_sel}"
+            )
             
         if st.button("💾 Salvar Preços Oficiais", type="primary"):
             try:
                 custo_final_produto = custo_base_livre + custo_embalagem_livre
                 run_query(
                     "UPDATE receitas SET preco_particular = %s, preco_ifood = %s, custo_total = %s, sugerido_markup = %s, anotacoes = %s WHERE id = %s",
-                    (preco_def_part, preco_def_ifood, custo_final_produto, p_maq, anotacoes, int(rec_data["id"]))
+                    (preco_def_part, preco_def_ifood, custo_final_produto, sugestao_part, anotacoes, int(rec_data["id"]))
                 )
-                st.success(f"✅ Sucesso! Os preços do {produto_sel} foram salvos no banco de dados ancorados no Cartão (5%).")
+                st.success(f"✅ Sucesso! Os preços do {produto_sel} foram salvos no banco de dados (base: {base_particular}).")
                 st.info("💡 Vá até a aba 'Preços Oficiais' para visualizar a sua tabela completa!")
             except Exception as e:
                 st.error(f"Erro ao salvar: {e}")
