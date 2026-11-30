@@ -1158,42 +1158,45 @@ elif menu == "📈 Precificação por Markup":
         st.subheader("💰 5. Preços Sugeridos e Lucro em Reais")
         
         def calc_preco_blindado(taxa_canal, custo_ing, custo_emb):
-            total_descontos_perc = (perc_cf + lucro_desejado + imposto_me + taxa_canal) / 100
-            fator_sobra = 1 - total_descontos_perc
+            fator_ing = 1 - (perc_cf + lucro_desejado + imposto_me + taxa_canal) / 100
+            fator_emb = 1 - (imposto_me + taxa_canal) / 100
             
-            if fator_sobra <= 0:
-                return 0 
+            if fator_ing <= 0 or fator_emb <= 0:
+                return 0.0, 0.0, 0.0
                 
-            return (custo_ing + custo_emb) / fator_sobra
+            p_ing = custo_ing / fator_ing
+            p_emb = custo_emb / fator_emb
+            return p_ing + p_emb, p_ing, p_emb
 
-        p_pix = calc_preco_blindado(t_pix, custo_base_livre, custo_embalagem_livre)
-        p_maq = calc_preco_blindado(t_maq, custo_base_livre, custo_embalagem_livre)
-        p_vr = calc_preco_blindado(t_vr, custo_base_livre, custo_embalagem_livre)
+        p_pix, p_ing_pix, p_emb_pix = calc_preco_blindado(t_pix, custo_base_livre, custo_embalagem_livre)
+        p_maq, p_ing_maq, p_emb_maq = calc_preco_blindado(t_maq, custo_base_livre, custo_embalagem_livre)
+        p_vr, p_ing_vr, p_emb_vr = calc_preco_blindado(t_vr, custo_base_livre, custo_embalagem_livre)
         
         taxas_ifood_total = (t_ifood + imposto_me) / 100
-        p_ifood = (p_maq + frete_ifood) / (1 - taxas_ifood_total) if taxas_ifood_total < 1 else 0
+        liquido_maq = p_maq * (1 - (t_maq + imposto_me) / 100)
+        p_ifood = (liquido_maq + frete_ifood) / (1 - taxas_ifood_total) if taxas_ifood_total < 1 else 0.0
         
         custo_direto = custo_base_livre + custo_embalagem_livre
         def get_m(preco):
-            return preco / custo_direto if custo_direto > 0 else 0
+            return preco / custo_direto if custo_direto > 0 else 0.0
             
         col_p1, col_p2, col_p3, col_p4 = st.columns(4)
         with col_p1:
             st.metric("💰 Pix / Dinheiro", f"R$ {p_pix:.2f}", f"Markup: {get_m(p_pix):.2f}x", delta_color="off")
-            st.success(f"Lucro Limpo: R$ {p_pix * (lucro_desejado/100):.2f}")
+            st.success(f"Lucro Limpo: R$ {p_ing_pix * (lucro_desejado/100):.2f}")
         with col_p2:
             st.metric("💳 Maquininha", f"R$ {p_maq:.2f}", f"Markup: {get_m(p_maq):.2f}x", delta_color="off")
-            st.success(f"Lucro Limpo: R$ {p_maq * (lucro_desejado/100):.2f}")
+            st.success(f"Lucro Limpo: R$ {p_ing_maq * (lucro_desejado/100):.2f}")
         with col_p3:
             st.metric("🎟️ VR", f"R$ {p_vr:.2f}", f"Markup: {get_m(p_vr):.2f}x", delta_color="off")
-            st.success(f"Lucro Limpo: R$ {p_vr * (lucro_desejado/100):.2f}")
+            st.success(f"Lucro Limpo: R$ {p_ing_vr * (lucro_desejado/100):.2f}")
         with col_p4:
             st.metric("🛵 iFood (c/ frete)", f"R$ {p_ifood:.2f}", f"Markup: {get_m(p_ifood):.2f}x", delta_color="off")
-            st.success(f"Lucro Limpo: R$ {p_maq * (lucro_desejado/100):.2f}")
+            st.success(f"Lucro Limpo: R$ {p_ing_maq * (lucro_desejado/100):.2f}")
 
         st.markdown("---")
-        if p_pix > 0 and perc_cf > 0:
-            margem_reais_cf = p_pix * (perc_cf / 100)
+        if p_ing_pix > 0 and perc_cf > 0:
+            margem_reais_cf = p_ing_pix * (perc_cf / 100)
             if margem_reais_cf > 0:
                 unidades_be = total_cf / margem_reais_cf
                 st.info(f"🎯 **Ponto de Equilíbrio:** Se vender apenas {produto_sel}, precisará vender **{int(unidades_be)} unidades** por mês no Pix para pagar o Custo Fixo do ateliê. Acima disso, é lucro limpo!")
@@ -1211,21 +1214,12 @@ elif menu == "📈 Precificação por Markup":
             
         if st.button("💾 Salvar Preços Oficiais", type="primary"):
             try:
-                cur = conn.cursor()
                 custo_final_produto = custo_base_livre + custo_embalagem_livre
-                
-                cur.execute(
+                run_query(
                     "UPDATE receitas SET preco_particular = %s, preco_ifood = %s, custo_total = %s, sugerido_markup = %s, anotacoes = %s WHERE id = %s",
                     (preco_def_part, preco_def_ifood, custo_final_produto, p_maq, anotacoes, int(rec_data["id"]))
                 )
-                conn.commit()
-                cur.close()
-                
                 st.success(f"✅ Sucesso! Os preços do {produto_sel} foram salvos no banco de dados ancorados no Cartão (5%).")
                 st.info("💡 Vá até a aba 'Preços Oficiais' para visualizar a sua tabela completa!")
             except Exception as e:
                 st.error(f"Erro ao salvar: {e}")
-                
-# --- FECHAMENTO DO BANCO DE DADOS ---
-if 'conn' in locals():
-    conn.close()
