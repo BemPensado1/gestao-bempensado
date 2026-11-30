@@ -1233,7 +1233,7 @@ elif menu == "📈 Precificação por Markup":
                 value=float(sugestao_part),
                 step=0.50,
                 format="%.2f",
-                key=f"preco_part_{produto_sel}_{base_particular}"
+                key=f"preco_part_{produto_sel}_{base_particular}_{sugestao_part:.2f}"
             )
         with col_s2:
             preco_def_ifood = st.number_input(
@@ -1241,7 +1241,7 @@ elif menu == "📈 Precificação por Markup":
                 value=float(p_ifood),
                 step=0.50,
                 format="%.2f",
-                key=f"preco_ifood_{produto_sel}"
+                key=f"preco_ifood_{produto_sel}_{p_ifood:.2f}"
             )
             
         if st.button("💾 Salvar Preços Oficiais", type="primary"):
